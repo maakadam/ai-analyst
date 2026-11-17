@@ -24,7 +24,6 @@ MIN_N = 30  # cells smaller than this are shown but not read as a finding
 # Plan prices from knowledge/beam/payments.yaml: monthly $12 from 2026-03-01, annual $100.
 MONTHLY_PRICE = 12.0
 ANNUAL_PRICE = 100.0
-START_DAYS_IN_WINDOW = 41  # matured starts 2026-08-01 to 2026-09-10, from check_population.csv
 
 
 def wilson(k, n, z=1.96):
@@ -64,7 +63,11 @@ sens = pd.read_csv(DATA / "sensitivity_definitions.csv")
 renew = pd.read_csv(DATA / "renewal_after_conversion.csv")
 dist = pd.read_csv(DATA / "activity_distribution.csv")
 
+grid = pd.read_csv(DATA / "conversion_by_day1_and_return.csv", dtype={"day1_sessions": str, "active_days_2_4": str})
+
 grp["start_month"] = pd.to_datetime(grp["start_month"]).dt.strftime("%Y-%m")
+# Days of matured trial starts in the window, from the first and last matured start dates.
+START_DAYS_IN_WINDOW = (pd.Timestamp(pop["last_matured_start"]) - pd.Timestamp(pop["first_matured_start"])).days + 1
 
 # ---------- Population checks ----------
 check("matured trials have an outcome", {
@@ -84,6 +87,8 @@ check("activity-band table trials sum to matured trials",
       parts_sum_to_total(band["matured_trials"], pop["matured_trials"], tolerance=0))
 check("distribution table trials sum to matured trials",
       parts_sum_to_total(dist["trials"], pop["matured_trials"], tolerance=0))
+check("day 1 by return-days table trials sum to matured trials",
+      parts_sum_to_total(grid["matured_trials"], pop["matured_trials"], tolerance=0))
 check("renewal table conversions sum to converted trials",
       parts_sum_to_total(renew["converted_trials"], pop["converted_trials"], tolerance=0))
 check("every converted trial has a first payment",
@@ -151,6 +156,39 @@ print("\nActivity-matched (by total sessions on days 1-4):")
 print(matched.round(4).to_string())
 print(matched_summary.round(4).to_string(index=False))
 
+# ---------- Heavy day 1 vs not coming back ----------
+grid["conversion_rate"] = grid["converted_trials"] / grid["matured_trials"]
+grid[["ci_low", "ci_high"]] = grid.apply(
+    lambda r: pd.Series(wilson(r["converted_trials"], r["matured_trials"])), axis=1)
+grid.to_csv(DATA / "day1_and_return_rates.csv", index=False)
+gi = grid.set_index(["day1_sessions", "active_days_2_4"])
+check("grid 4+ / 0-1 cell equals the binge-then-quiet group", {
+    "ok": int(gi.loc[("4+", "0-1"), "matured_trials"]) == int(b["matured_trials"])
+    and int(gi.loc[("4+", "0-1"), "converted_trials"]) == int(b["converted_trials"]),
+    "summary": "The 4+ day 1 / 0-1 return days cell matches the binge-then-quiet group."})
+check("grid cells with 3 return days and day 1 sessions equal the steady group",
+      parts_sum_to_total(gi.loc[[("1-3", "3"), ("4+", "3")], "matured_trials"], s["matured_trials"], tolerance=0))
+
+pairs = []
+# Same return pattern, different day 1: does a heavy day 1 matter?
+for ret in ["0-1", "2", "3"]:
+    lt, hv = gi.loc[("1-3", ret)], gi.loc[("4+", ret)]
+    d, l, h, p = diff_ci(lt["converted_trials"], lt["matured_trials"], hv["converted_trials"], hv["matured_trials"])
+    pairs.append({"comparison": f"heavy (4+) vs light (1-3) day 1, return days {ret}",
+                  "base_rate": lt["conversion_rate"], "compared_rate": hv["conversion_rate"],
+                  "gap_pp": d * 100, "ci_low_pp": l * 100, "ci_high_pp": h * 100, "p_value": p})
+# Same day 1, different return pattern: does coming back matter?
+for d1 in ["1-3", "4+"]:
+    q, st = gi.loc[(d1, "0-1")], gi.loc[(d1, "3")]
+    d, l, h, p = diff_ci(q["converted_trials"], q["matured_trials"], st["converted_trials"], st["matured_trials"])
+    pairs.append({"comparison": f"back on all of days 2-4 vs 0-1 of them, day 1 {d1}",
+                  "base_rate": q["conversion_rate"], "compared_rate": st["conversion_rate"],
+                  "gap_pp": d * 100, "ci_low_pp": l * 100, "ci_high_pp": h * 100, "p_value": p})
+day1_vs_return = pd.DataFrame(pairs)
+day1_vs_return.to_csv(DATA / "day1_vs_return_gaps.csv", index=False)
+print("\nHeavy day 1 vs coming back (gap = compared minus base, pp):")
+print(day1_vs_return.round(4).to_string(index=False))
+
 # ---------- Sensitivity to the cut-offs ----------
 sens["conversion_rate"] = sens["converted_trials"] / sens["matured_trials"]
 steady_rate = s["conversion_rate"]
@@ -202,20 +240,40 @@ steady_plans = r[r["grp"] == "steady"].set_index("plan")["converted_trials"]
 monthly_equiv_per_conversion = (
     steady_plans.get("monthly", 0) * MONTHLY_PRICE + steady_plans.get("annual", 0) * ANNUAL_PRICE / 12
 ) / steady_plans.sum()
-extra_conversions = b["matured_trials"] * (s["conversion_rate"] - b["conversion_rate"])
-money = pd.DataFrame([{
-    "binge_trials_in_window": int(b["matured_trials"]),
-    "start_days_in_window": START_DAYS_IN_WINDOW,
-    "extra_conversions_in_window_if_steady_rate": extra_conversions,
-    "extra_conversions_per_30_days_of_starts": extra_conversions / START_DAYS_IN_WINDOW * 30,
-    "monthly_revenue_per_conversion_usd": monthly_equiv_per_conversion,
-    "monthly_revenue_from_window_cohort_usd": extra_conversions * monthly_equiv_per_conversion,
-    "monthly_revenue_added_per_30_days_of_starts_usd":
-        extra_conversions / START_DAYS_IN_WINDOW * 30 * monthly_equiv_per_conversion,
-    "upper_bound_note": "Assumes the whole gap is caused by the usage pattern; it is an association, so this is a ceiling.",
-}])
+# Every non-steady trial, on the activity-matched gap: each non-steady trial is compared with steady
+# trials in the same total-sessions band. Band 00-03 has no steady trials (steady needs 4+ sessions),
+# so those trials get no comparison and are counted separately.
+steady_band_rate = bands_s["conversion_rate"]
+money_rows = []
+for gname in ["binge_then_quiet", "other"]:
+    gb = band[band["grp"] == gname].set_index("sessions_1_4_band")
+    comparable = gb.index.intersection(steady_band_rate.index)
+    extra = (gb.loc[comparable, "matured_trials"]
+             * (steady_band_rate.loc[comparable] - gb.loc[comparable, "conversion_rate"])).sum()
+    money_rows.append({
+        "group": gname,
+        "trials_in_window": int(gb["matured_trials"].sum()),
+        "trials_with_steady_comparison": int(gb.loc[comparable, "matured_trials"].sum()),
+        "trials_without_comparison": int(gb["matured_trials"].sum() - gb.loc[comparable, "matured_trials"].sum()),
+        "extra_conversions_in_window_matched": extra,
+    })
+money = pd.DataFrame(money_rows)
+money = pd.concat([money, pd.DataFrame([{
+    "group": "all_non_steady",
+    **{c: money[c].sum() for c in money.columns if c != "group"}}])], ignore_index=True)
+money["start_days_in_window"] = START_DAYS_IN_WINDOW
+money["extra_conversions_per_30_days_of_starts"] = money["extra_conversions_in_window_matched"] / START_DAYS_IN_WINDOW * 30
+money["monthly_revenue_per_conversion_usd"] = monthly_equiv_per_conversion
+money["monthly_revenue_added_per_30_days_of_starts_usd"] = (
+    money["extra_conversions_per_30_days_of_starts"] * monthly_equiv_per_conversion)
+money["annual_revenue_run_rate_per_30_days_of_starts_usd"] = money["monthly_revenue_added_per_30_days_of_starts_usd"] * 12
+money["upper_bound_note"] = ("Ceiling: assumes non-steady trials would convert like steady trials with the same total "
+                             "use; the gap is an association, so the real effect of an email is smaller.")
 money.to_csv(DATA / "money_at_stake.csv", index=False)
-print("\nMoney at stake (ceiling):")
+check("money groups cover every non-steady trial",
+      parts_sum_to_total(money.loc[money["group"] != "all_non_steady", "trials_in_window"],
+                         pop["matured_trials"] - s["matured_trials"], tolerance=0))
+print("\nMoney at stake (ceiling, activity-matched):")
 print(money.drop(columns="upper_bound_note").round(2).to_string(index=False))
 
 # ---------- Charts ----------
@@ -242,6 +300,17 @@ fig = charts.line(
     source="Sessions on trial days 1-4; sql/conversion_by_activity_band.sql",
 )
 charts.save(fig, CHARTS / "conversion_by_activity_band.png")
+
+gl = grid.copy()
+gl["label"] = "Day 1: " + gl["day1_sessions"] + " / back " + gl["active_days_2_4"] + " of days 2-4"
+fig = charts.bar(
+    gl["label"].tolist(), (gl["conversion_rate"] * 100).round(0).tolist(),
+    title="Going quiet on days 2 to 4 goes with low conversion, however heavy day 1 was",
+    highlight=gl.loc[gl["active_days_2_4"] == "0-1", "label"].tolist(),
+    ylabel="Trial-to-paid conversion (%)", horizontal=True,
+    source="Matured trials; sql/conversion_by_day1_and_return.sql",
+)
+charts.save(fig, CHARTS / "conversion_by_day1_and_return.png")
 
 pd.DataFrame(checks).to_csv(DATA / "checks_summary.csv", index=False)
 failed = [c for c in checks if not c["ok"]]

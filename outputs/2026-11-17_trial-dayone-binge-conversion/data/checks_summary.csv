@@ -6,10 +6,14 @@ group table trials sum to matured trials,True,"The parts sum to 1,553.00 against
 group table conversions sum to converted trials,True,"The parts sum to 828.00 against a total of 828.00 (0.00% apart), so they match."
 activity-band table trials sum to matured trials,True,"The parts sum to 1,553.00 against a total of 1,553.00 (0.00% apart), so they match."
 distribution table trials sum to matured trials,True,"The parts sum to 1,553.00 against a total of 1,553.00 (0.00% apart), so they match."
+day 1 by return-days table trials sum to matured trials,True,"The parts sum to 1,553.00 against a total of 1,553.00 (0.00% apart), so they match."
 renewal table conversions sum to converted trials,True,"The parts sum to 828.00 against a total of 828.00 (0.00% apart), so they match."
 every converted trial has a first payment,True,"The parts sum to 828.00 against a total of 828.00 (0.00% apart), so they match."
 binge group fully covered by bands shared with steady,True,"The parts sum to 96.00 against a total of 96.00 (0.00% apart), so they match."
+grid 4+ / 0-1 cell equals the binge-then-quiet group,True,The 4+ day 1 / 0-1 return days cell matches the binge-then-quiet group.
+grid cells with 3 return days and day 1 sessions equal the steady group,True,"The parts sum to 818.00 against a total of 818.00 (0.00% apart), so they match."
 sensitivity table matches group table for main and steady,True,Main binge and steady counts agree between the two queries.
 start_month segments sum to the binge group,True,"The parts sum to 96.00 against a total of 96.00 (0.00% apart), so they match."
 device_type segments sum to the binge group,True,"The parts sum to 96.00 against a total of 96.00 (0.00% apart), so they match."
 country segments sum to the binge group,True,"The parts sum to 96.00 against a total of 96.00 (0.00% apart), so they match."
+money groups cover every non-steady trial,True,"The parts sum to 735.00 against a total of 735.00 (0.00% apart), so they match."
