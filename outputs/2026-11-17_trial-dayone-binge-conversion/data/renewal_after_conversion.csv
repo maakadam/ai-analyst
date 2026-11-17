@@ -1,0 +1,7 @@
+grp,plan,converted_trials,with_first_payment,first_payment_usd,first_renewals_due,first_renewals_missed
+binge_then_quiet,annual,4,4,400.00,0,0
+binge_then_quiet,monthly,10,10,120.00,2,0
+other,annual,47,47,4700.00,0,0
+other,monthly,112,112,1344.00,29,0
+steady,annual,187,187,18700.00,0,0
+steady,monthly,468,468,5616.00,141,0

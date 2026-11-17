@@ -1,0 +1,2 @@
+binge_trials_in_window,start_days_in_window,extra_conversions_in_window_if_steady_rate,extra_conversions_per_30_days_of_starts,monthly_revenue_per_conversion_usd,monthly_revenue_from_window_cohort_usd,monthly_revenue_added_per_30_days_of_starts_usd,upper_bound_note
+96,41,62.87041564792176,46.00274315701592,10.953180661577608,688.6310208601628,503.8763567269484,"Assumes the whole gap is caused by the usage pattern; it is an association, so this is a ceiling."

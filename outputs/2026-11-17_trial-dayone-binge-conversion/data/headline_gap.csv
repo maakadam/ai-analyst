@@ -1,0 +1,2 @@
+binge_trials,binge_converted,binge_rate,steady_trials,steady_converted,steady_rate,all_rate,gap_pp,gap_ci_low_pp,gap_ci_high_pp,relative_gap_pct,p_value
+96,14,0.14583333333333334,818,655,0.8007334963325183,0.5331616226658081,65.4900162999185,57.91765945475682,73.06237314508017,-81.78753180661577,9.537390755492738e-43
