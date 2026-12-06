@@ -1,0 +1,7 @@
+definition,matured_trials,converted_trials
+all_matured,1553,828
+looser_3plus_le1day,117,16
+main_4plus_le1day,96,14
+steady_all_4_days,818,655
+strict_4plus_0days,21,2
+stricter_5plus_le1day,82,13
